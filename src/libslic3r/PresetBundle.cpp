@@ -4640,6 +4640,9 @@ void PresetBundle::erase_filament_slot(size_t to_del_flament_id)
 
 void PresetBundle::set_num_physical_filaments(size_t n)
 {
+    // The insertion and the removal below count the mixed flags and work on each array by position, so
+    // they need the arrays in step.
+    normalize_filament_slots();
     n                     = std::max<size_t>(n, 1);
     const size_t physical = num_physical_filaments();
     if (n > physical) {
