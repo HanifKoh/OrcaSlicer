@@ -472,6 +472,7 @@ public:
     // each slot ahead of the mixed tail with a copy of the last physical preset and a palette colour;
     // a shrink removes the last physical slots, as update_num_filaments removes one. The mixed slots
     // move with the physical count, and every move is recorded for take_pending_slot_relocations().
+    // Normalises the slot arrays first.
     void            set_num_physical_filaments(size_t n);
     // Slots the bundle moved on its own (physical slots inserted ahead of the mixed tail or removed
     // from in front of it), as old -> new index, -1 for a removed slot. The owner of the model takes and
@@ -493,7 +494,8 @@ public:
     // Bring every slot array back to one value per slot when a writer left them out of step, logging
     // each new mismatch once. A missing value is a physical slot's: in every array it goes ahead of the
     // mixed tail, seeded as a new slot's. An extra one is dropped and logged. The bundle's entry points
-    // that rewrite the slot arrays call it before they return.
+    // that rewrite the slot arrays call it before they return, and set_num_physical_filaments before it
+    // inserts or removes slots.
     void            normalize_filament_slots();
     // How many times normalize_filament_slots() found the slots out of step, and what it found last.
     size_t          filament_slot_repairs() const { return m_filament_slot_repairs; }
