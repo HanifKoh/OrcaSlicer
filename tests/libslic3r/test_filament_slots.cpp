@@ -684,3 +684,20 @@ TEST_CASE("A tool changer can be shrunk below its nozzle count", "[Preset][Bundl
     // The removed filaments are gone and the mix moved down behind the one that stays.
     CHECK(bundle.take_pending_slot_relocations() == std::map<int, int>{ { 1, -1 }, { 2, -1 }, { 3, 1 } });
 }
+
+TEST_CASE("set_num_filaments refuses to cut across the mixed tail", "[Preset][Bundle][FilamentSlots]")
+{
+    PresetBundle bundle;
+    set_slots(bundle, 3, { "1,2" });
+
+    bundle.set_num_filaments(2u);
+    CHECK(bundle.num_filament_slots() == 4);
+    CHECK(bundle.is_mixed_filament(3));
+    CHECK(bundle.filament_slots_consistent());
+
+    SECTION("but still appends a slot for a new mix") {
+        bundle.set_num_filaments(5u);
+        CHECK(bundle.num_filament_slots() == 5);
+        CHECK(bundle.filament_slots_consistent());
+    }
+}
