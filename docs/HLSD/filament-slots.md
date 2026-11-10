@@ -168,13 +168,16 @@ filament-by-filament matrix for each nozzle, so their layout depends on both
 the slot count and the nozzle count.
 
 `set_num_physical_filaments(n)` brings the physical filaments to n and keeps the mixed
-tail last, so the mixed slots move with the count, and the model's extruder ids and
-paint states must follow. The bundle has no model, so it records the moves
+tail last, so the mixed slots move with the count, and the model's references must
+follow. The bundle has no model, so it records the moves
 (`take_pending_slot_relocations()`, old to new index, -1 for a slot it removed), and
 the owner of the model applies them with `Plater::sync_filament_slots_from_bundle`,
-which also moves the plates' filament maps. `remap_model_filament_slots` sends a
-removed slot's objects and paint to the first filament, as a delete without a
-replacement does.
+which also moves the plates' filament maps. `remap_model_filament_slots` follows every
+reference a model makes to a slot: the `extruder` and the feature and support filament
+options of materials, objects, parts and height ranges, the painted facets and the
+plates' tool changes. A removed slot is handled as a delete without a replacement:
+objects and parts on it go to the first filament, its paint is cleared, its other
+options inherit again and its tool changes are dropped.
 
 `Plater::sync_filament_slots_from_bundle` is the GUI's side of a change the bundle made
 on its own: it takes the recorded moves, removes the plates' map entries of the removed

@@ -4605,22 +4605,65 @@ void remap_model_filament_slots(Model &model, const std::map<int, int> &slot_rel
     if (slot_relocations.empty())
         return;
 
-    // A removed slot (a negative final slot) sends its references to the first slot.
-    std::map<int, int> slots;
+    // Paint states and tool changes store one-based slot numbers; 0 marks a removed slot.
+    std::map<int, int> one_based_slots;
     for (const auto &[from, to] : slot_relocations)
-        slots.emplace(from, std::max(to, 0));
-    remap_model_filament_configs(model, slots, true);
+        one_based_slots.emplace(from + 1, std::max(to, -1) + 1);
+
+    // A removed slot's paint is cleared, as a delete without a replacement clears it.
     EnforcerBlockerStateMap paint_state_map;
     for (size_t state = 0; state < paint_state_map.size(); ++state)
         paint_state_map[state] = EnforcerBlockerType(state);
-    for (const auto &[from, to] : slots) {
-        assert(from >= 0 && size_t(from + 1) < paint_state_map.size());
-        assert(to >= 0 && size_t(to + 1) < paint_state_map.size());
-        paint_state_map[size_t(from + 1)] = EnforcerBlockerType(to + 1);
+    for (const auto &[one_based_from, one_based_to] : one_based_slots) {
+        assert(one_based_from > 0 && size_t(one_based_from) < paint_state_map.size());
+        assert(one_based_to >= 0 && size_t(one_based_to) < paint_state_map.size());
+        paint_state_map[size_t(one_based_from)] = EnforcerBlockerType(one_based_to);
     }
-    for (ModelObject *object : model.objects)
-        for (ModelVolume *volume : object->volumes)
+
+    // Every option a material, an object, a part or a height range names a filament slot with. An
+    // object or a part on a removed slot goes to the first filament, as a delete does; any other option
+    // naming it is dropped, so it falls back to the filament it would use without it.
+    auto remap_config = [&one_based_slots](ModelConfig &config, bool part) {
+        const auto remap = [&](const char *key) {
+            const auto it = config.has(key) ? one_based_slots.find(config.opt_int(key)) : one_based_slots.end();
+            if (it == one_based_slots.end())
+                return;
+            if (it->second > 0)
+                config.set(key, it->second);
+            else if (part && std::string(key) == "extruder")
+                config.set(key, 1);
+            else
+                config.erase(key);
+        };
+        for (const char *key : feature_filament_keys)
+            remap(key);
+        for (const char *key : { "extruder", "support_filament", "support_interface_filament" })
+            remap(key);
+    };
+
+    for (auto &[id, material] : model.materials)
+        remap_config(material->config, false);
+    for (ModelObject *object : model.objects) {
+        remap_config(object->config, true);
+        for (ModelVolume *volume : object->volumes) {
+            remap_config(volume->config, true);
             volume->mmu_segmentation_facets.remap_states(*volume, paint_state_map);
+        }
+        for (auto &[range, config] : object->layer_config_ranges)
+            remap_config(config, false);
+    }
+
+    // A tool change to a removed slot goes, as a delete without a replacement drops it.
+    for (auto &[plate, info] : model.plates_custom_gcodes) {
+        std::vector<CustomGCode::Item> &gcodes = info.gcodes;
+        for (CustomGCode::Item &item : gcodes)
+            if (item.type == CustomGCode::Type::ToolChange)
+                if (const auto it = one_based_slots.find(item.extruder); it != one_based_slots.end())
+                    item.extruder = it->second;
+        gcodes.erase(std::remove_if(gcodes.begin(), gcodes.end(),
+                                    [](const CustomGCode::Item &item) { return item.type == CustomGCode::Type::ToolChange && item.extruder == 0; }),
+                     gcodes.end());
+    }
 }
 
 #ifndef NDEBUG
