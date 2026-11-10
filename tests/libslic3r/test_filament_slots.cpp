@@ -181,6 +181,8 @@ TEST_CASE("Every slot array follows the preset list through growth, shrink and d
     bundle.set_num_filaments(2u);
     CHECK(bundle.num_filament_slots() == 2);
     CHECK(bundle.filament_slots_consistent());
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("filament_slot_keys lists one-per-filament vector options only", "[Preset][Bundle][FilamentSlots]")
@@ -223,6 +225,8 @@ TEST_CASE("A printer with more nozzles than filaments adds no slots", "[Preset][
     CHECK(bundle.filament_slots_consistent());
     // The flush matrix still has one block per nozzle, for the filaments that exist.
     CHECK(bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values.size() == 4 * 4 * 5);
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("insert_filament_slot places the colour at the position and copies the preset before it", "[Preset][Bundle][FilamentSlots]")
@@ -304,6 +308,8 @@ TEST_CASE("A single-extruder multi-material printer keeps the slots it has", "[P
     bundle.update_num_filaments(1);
     CHECK(bundle.num_filament_slots() == 1);
     CHECK(bundle.filament_slots_consistent());
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("Deleting a slot drops its pairs from the flush matrix", "[Preset][Bundle][FilamentSlots]")
@@ -317,6 +323,8 @@ TEST_CASE("Deleting a slot drops its pairs from the flush matrix", "[Preset][Bun
     bundle.update_num_filaments(1);
     REQUIRE(bundle.num_filament_slots() == 2);
     CHECK(bundle.project_config.option<ConfigOptionFloats>("flush_volumes_matrix")->values == std::vector<double>{ 0, 13, 31, 0 });
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("insert_filament_slot sizes arrays that run behind the preset list first", "[Preset][Bundle][FilamentSlots]")
@@ -633,6 +641,8 @@ TEST_CASE("Growing the physical filaments inserts them ahead of the mixed tail a
         CHECK(bundle.num_filament_slots() == 5);
         CHECK(bundle.take_pending_slot_relocations().empty());
     }
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("Shrinking the physical filaments removes the last ones and moves the mixed tail down", "[Preset][Bundle][FilamentSlots]")
@@ -669,6 +679,8 @@ TEST_CASE("Shrinking the physical filaments removes the last ones and moves the 
         CHECK(bundle.filament_slots_consistent());
         CHECK(mixed_tail_last(bundle));
     }
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("A tool changer can be shrunk below its nozzle count", "[Preset][Bundle][FilamentSlots]")
@@ -684,6 +696,8 @@ TEST_CASE("A tool changer can be shrunk below its nozzle count", "[Preset][Bundl
     CHECK(mixed_tail_last(bundle));
     // The removed filaments are gone and the mix moved down behind the one that stays.
     CHECK(bundle.take_pending_slot_relocations() == std::map<int, int>{ { 1, -1 }, { 2, -1 }, { 3, 1 } });
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("An imported object naming a mixed slot gets a physical filament of its own", "[Preset][Bundle][FilamentSlots]")
@@ -732,6 +746,8 @@ TEST_CASE("An imported object naming a mixed slot gets a physical filament of it
         CHECK(bundle.num_filament_slots() == 3);
         CHECK(on_mix->volumes.front()->config.extruder() == 3);
     }
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("set_num_filaments refuses to cut across the mixed tail", "[Preset][Bundle][FilamentSlots]")
@@ -749,6 +765,8 @@ TEST_CASE("set_num_filaments refuses to cut across the mixed tail", "[Preset][Bu
         CHECK(bundle.num_filament_slots() == 5);
         CHECK(bundle.filament_slots_consistent());
     }
+    INFO(describe(bundle.last_filament_slot_repair()));
+    CHECK(bundle.filament_slot_repairs() == 0);
 }
 
 TEST_CASE("A plate's filament maps take an inserted slot's defaults at its position", "[Preset][Bundle][FilamentSlots]")
