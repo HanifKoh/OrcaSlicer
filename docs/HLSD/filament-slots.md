@@ -200,3 +200,14 @@ count independence does not change those rules.
   colour per filament with the matrix rebuilt from them; a one-filament project given two
   filaments slices with two and a matrix rebuilt from both colours; a short colour pack
   and colour type list take the slot's own colour and a single colour.
+
+## Keeping the sizing paths the only ones
+
+`scripts/check_per_n_resizes.py` reads the lines a change adds under `src/` and flags the
+ones that resize a per-N array outside the owners above: calls to `set_num_filaments`,
+`set_num_extruders` and `resize_flush_volumes_matrix`, `resize`/`push_back`/`erase` and
+assignment on `filament_presets` or on the values of a slot or per-N option (by key, or
+through a variable bound to one), a `ConfigOptionVectorBase` resize, and a length check on
+a slot array that precedes a hand-rolled top-up. The owners are listed with their reasons in
+`scripts/per_n_resize_allowlist.txt`; a deliberate exception is a reviewed entry there.
+The pull-request job reports hits as warnings only, since the match is textual.
