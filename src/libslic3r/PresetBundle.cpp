@@ -4188,13 +4188,15 @@ void PresetBundle::update_selections(AppConfig &config, bool keep_project_filame
     filament_colors.resize(filament_presets.size(), "#26A69A");
     project_config.option<ConfigOptionStrings>("filament_colour")->values = filament_colors;
 
+    // An empty list is saved as an empty string, which holds no colour pack rather than one empty pack.
     std::vector<std::string> multi_filament_colors;
     if (keep) {
         multi_filament_colors = project_config.option<ConfigOptionStrings>("filament_multi_colour")->values;
         for (size_t i = multi_filament_colors.size(); i < filament_colors.size(); ++i)
             multi_filament_colors.push_back(filament_colors[i]);
-    } else if (config.has_printer_setting(initial_printer_profile_name, "filament_multi_colors")) {
-        boost::algorithm::split(multi_filament_colors, config.get_printer_setting(initial_printer_profile_name, "filament_multi_colors"), boost::algorithm::is_any_of(","));
+    } else if (const std::string saved_multi_colors = config.get_printer_setting(initial_printer_profile_name, "filament_multi_colors");
+               !saved_multi_colors.empty()) {
+        boost::algorithm::split(multi_filament_colors, saved_multi_colors, boost::algorithm::is_any_of(","));
     }
     if (multi_filament_colors.size() == 0) project_config.option<ConfigOptionStrings>("filament_multi_colour")->values = filament_colors;
     else project_config.option<ConfigOptionStrings>("filament_multi_colour")->values = multi_filament_colors;
@@ -4246,6 +4248,9 @@ void PresetBundle::update_selections(AppConfig &config, bool keep_project_filame
         resize_mixed_filament_metadata(project_config, filament_presets.size(), filament_presets.size());
     else
         load_mixed_filament_settings(project_config, config, initial_printer_profile_name, filament_presets.size(), false);
+    // The colour packs come back at the length they were saved with and the AMS colour lists at the
+    // previous selection's: size every slot array to the restored list.
+    resize_filament_slot_arrays(filament_presets.size(), std::string());
 
     // Update visibility of presets based on their compatibility with the active printer.
     // Always try to select a compatible print and filament preset to the current printer preset,
@@ -4358,10 +4363,11 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
     filament_colors.resize(filament_presets.size(), "#26A69A");
     project_config.option<ConfigOptionStrings>("filament_colour")->values = filament_colors;
 
+    // An empty list is saved as an empty string, which holds no colour pack rather than one empty pack.
     std::vector<std::string> multi_filament_colors;
-    if (config.has_printer_setting(initial_printer_profile_name, "filament_multi_colors")) {
-        boost::algorithm::split(multi_filament_colors, config.get_printer_setting(initial_printer_profile_name, "filament_multi_colors"), boost::algorithm::is_any_of(","));
-    }
+    if (const std::string saved_multi_colors = config.get_printer_setting(initial_printer_profile_name, "filament_multi_colors");
+        !saved_multi_colors.empty())
+        boost::algorithm::split(multi_filament_colors, saved_multi_colors, boost::algorithm::is_any_of(","));
     if (multi_filament_colors.size() == 0) project_config.option<ConfigOptionStrings>("filament_multi_colour")->values = filament_colors;
     else project_config.option<ConfigOptionStrings>("filament_multi_colour")->values = multi_filament_colors;
 
@@ -4404,6 +4410,9 @@ void PresetBundle::load_selections(AppConfig &config, const PresetPreferences& p
         project_config.option<ConfigOptionFloats>("flush_multiplier")->values = std::vector<double>(flush_multipliers.begin(), flush_multipliers.end());
     }
     load_mixed_filament_settings(project_config, config, initial_printer_profile_name, filament_presets.size(), true);
+    // The colour packs come back at the length they were saved with and the AMS colour lists at the
+    // previous selection's: size every slot array to the restored list.
+    resize_filament_slot_arrays(filament_presets.size(), std::string());
 
     // Update visibility of presets based on their compatibility with the active printer.
     // Always try to select a compatible print and filament preset to the current printer preset,
