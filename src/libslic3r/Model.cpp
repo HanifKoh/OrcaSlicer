@@ -4605,11 +4605,15 @@ void remap_model_filament_slots(Model &model, const std::map<int, int> &slot_rel
     if (slot_relocations.empty())
         return;
 
-    remap_model_filament_configs(model, slot_relocations, true);
+    // A removed slot (a negative final slot) sends its references to the first slot.
+    std::map<int, int> slots;
+    for (const auto &[from, to] : slot_relocations)
+        slots.emplace(from, std::max(to, 0));
+    remap_model_filament_configs(model, slots, true);
     EnforcerBlockerStateMap paint_state_map;
     for (size_t state = 0; state < paint_state_map.size(); ++state)
         paint_state_map[state] = EnforcerBlockerType(state);
-    for (const auto &[from, to] : slot_relocations) {
+    for (const auto &[from, to] : slots) {
         assert(from >= 0 && size_t(from + 1) < paint_state_map.size());
         assert(to >= 0 && size_t(to + 1) < paint_state_map.size());
         paint_state_map[size_t(from + 1)] = EnforcerBlockerType(to + 1);

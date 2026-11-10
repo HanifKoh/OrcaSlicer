@@ -801,6 +801,7 @@ PresetBundle& PresetBundle::operator=(const PresetBundle &rhs)
 
     filament_presets    = rhs.filament_presets;
     ams_multi_color_filment     = rhs.ams_multi_color_filment;
+    m_pending_slot_relocations  = rhs.m_pending_slot_relocations;
     m_next_palette_colour       = rhs.m_next_palette_colour;
     project_config      = rhs.project_config;
     vendors             = rhs.vendors;
@@ -4549,10 +4550,44 @@ std::map<int, int> PresetBundle::insert_filament_slot(size_t pos, const std::str
     return moved;
 }
 
+std::map<int, int> PresetBundle::take_pending_slot_relocations()
+{
+    std::map<int, int> moved;
+    for (const auto &[from, to] : m_pending_slot_relocations)
+        if (from != to)
+            moved.emplace(from, to);
+    m_pending_slot_relocations.clear();
+    return moved;
+}
+
+// Record `moved` (current -> new index) on top of the moves already pending, so the record keeps
+// mapping each slot's original index to where it is now. A removed slot (-1) is never current.
+static void compose_slot_relocations(std::map<int, int> &pending, const std::map<int, int> &moved)
+{
+    std::map<int, int> composed = pending;
+    for (const auto &[current, next] : moved) {
+        int original = current;
+        for (const auto &[from, to] : pending)
+            if (to == current) {
+                original = from;
+                break;
+            }
+        composed[original] = next;
+    }
+    pending = std::move(composed);
+}
+
 void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
 {
-    unsigned old_filament_count = this->filament_presets.size();
-    assert(to_del_flament_id < old_filament_count);
+    assert(to_del_flament_id < this->filament_presets.size());
+    // A recorded move is in the current numbering; the owner applies it before the slots change again.
+    assert(m_pending_slot_relocations.empty());
+    erase_filament_slot(to_del_flament_id);
+    update_multi_material_filament_presets();
+}
+
+void PresetBundle::erase_filament_slot(size_t to_del_flament_id)
+{
     filament_presets.erase(filament_presets.begin() + to_del_flament_id);
 
     // update edited_preset
@@ -4580,7 +4615,7 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
                                     || !is_mixed_opt->values[to_del_flament_id]);
             if (del_is_physical)
                 remap_mixed_components_on_delete(is_mixed_opt->values, comp_opt->values,
-                                                 to_del_flament_id + 1);
+                                                 static_cast<unsigned int>(to_del_flament_id + 1));
         }
     }
 
@@ -4594,8 +4629,30 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
         with_slot_values(project_config.option(key, true), erase_or_resize);
     erase_or_resize(ams_multi_color_filment);
 
-    // Drop the deleted filament's rows and columns; the update below only resizes the matrix.
+    // Drop the deleted filament's rows and columns.
     resize_flush_volumes_matrix(project_config, filament_presets.size(), get_printer_extruder_count(), to_del_flament_id);
+}
+
+void PresetBundle::set_num_physical_filaments(size_t n)
+{
+    n                     = std::max<size_t>(n, 1);
+    const size_t physical = num_physical_filaments();
+    if (n > physical) {
+        // Each new slot goes just ahead of the mixed tail.
+        while (num_physical_filaments() < n && num_filament_slots() < size_t(EnforcerBlockerType::ExtruderMax))
+            compose_slot_relocations(m_pending_slot_relocations, insert_filament_slot(num_physical_filaments()));
+    } else if (n < physical) {
+        // A recorded move is in the current numbering; the owner applies it before the slots change again.
+        assert(m_pending_slot_relocations.empty());
+        // The last physical slots go, and the mixed tail moves down behind the ones that stay.
+        const size_t       removed = physical - n;
+        std::map<int, int> moved;
+        for (size_t slot = n; slot < num_filament_slots(); ++slot)
+            moved.emplace(static_cast<int>(slot), slot < physical ? -1 : static_cast<int>(slot - removed));
+        compose_slot_relocations(m_pending_slot_relocations, moved);
+        for (size_t slot = physical; slot-- > n;)
+            erase_filament_slot(slot);
+    }
     update_multi_material_filament_presets();
 }
 
