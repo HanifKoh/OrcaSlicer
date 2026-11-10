@@ -175,9 +175,12 @@ the owner of the model applies them with `Plater::sync_filament_slots_from_bundl
 which also moves the plates' filament maps. `remap_model_filament_slots` follows every
 reference a model makes to a slot: the `extruder` and the feature and support filament
 options of materials, objects, parts and height ranges, the painted facets and the
-plates' tool changes. A removed slot is handled as a delete without a replacement:
-objects and parts on it go to the first filament, its paint is cleared, its other
-options inherit again and its tool changes are dropped.
+plates' tool changes. For a removed slot, objects and parts on it go to the first
+filament, its paint is cleared, the feature and support filament options and a height
+range's `extruder` naming it are erased, so they fall back to the default, and its tool
+changes are dropped, as a delete without a replacement does. `Plater::load_files` hands
+a parsed project's plate tool changes to the plater only after the published-3MF
+relocations have re-pointed them.
 
 `Plater::sync_filament_slots_from_bundle` is the GUI's side of a change the bundle made
 on its own: it takes the recorded moves, removes the plates' map entries of the removed
