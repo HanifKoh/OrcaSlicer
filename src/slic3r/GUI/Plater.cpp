@@ -6499,6 +6499,8 @@ Sidebar::AmsSyncApplied Sidebar::apply_ams_sync(bool direct_sync, std::map<int, 
     auto sync_color_only = wxGetApp().app_config->get("sync_ams_filament_mode") == "1";
     auto n              = wxGetApp().preset_bundle->sync_ams_list(unknowns, !direct_sync, sync_maps, enable_append, merge_info,
                                                                       sync_color_only);
+    // A sync that changes the physical count moves the mixed slots up or down; the model follows them.
+    wxGetApp().plater()->apply_pending_filament_slot_relocations();
     for (auto & uk : unknowns) {
         auto tray_name     = uk.first->opt_string("tray_name", 0u);
         auto filament_type = uk.first->opt_string("filament_type", 0u);
