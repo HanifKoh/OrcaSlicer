@@ -4950,6 +4950,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         bool        mixed_gradient_per_part = false;
     };
     std::vector<MixedSlotSnapshot> mixed_snapshots;
+    size_t                         physical_before_sync = 0;
     auto* is_mixed_opt         = project_config.option<ConfigOptionBools>("filament_is_mixed");
     auto* mixed_comp_opt       = project_config.option<ConfigOptionStrings>("filament_mixed_components");
     auto* mixed_ratios_opt     = project_config.option<ConfigOptionStrings>("filament_mixed_sublayer_ratios");
@@ -4979,6 +4980,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         if (!mixed_snapshots.empty()) {
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": stripping " << mixed_snapshots.size() << " mixed filament slot(s) before AMS sync";
             size_t phys_count = this->filament_presets.size() - mixed_snapshots.size();
+            physical_before_sync = phys_count;
             this->filament_presets.resize(phys_count);
             filament_color->values.resize(phys_count);
             filament_color_type->values.resize(phys_count);
@@ -5279,7 +5281,11 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.resize(new_phys_count);
         if (mixed_per_part_opt)   mixed_per_part_opt->values.resize(new_phys_count, (unsigned char)false);
 
+        // The physical slots past the synced ones are gone: what named them must not land on a mix that
+        // moves into their index.
         std::map<int, int> moved;
+        for (size_t slot = new_phys_count; slot < physical_before_sync; ++slot)
+            moved.emplace(static_cast<int>(slot), -1);
         for (auto& snap : mixed_snapshots) {
             moved.emplace(static_cast<int>(snap.slot), static_cast<int>(this->filament_presets.size()));
             this->filament_presets.push_back(snap.preset);

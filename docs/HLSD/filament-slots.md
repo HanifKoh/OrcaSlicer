@@ -94,7 +94,8 @@ hold one value per slot:
 - The AMS sync sets the mixed tail aside, sizes the arrays to the synced physical
   slots, and puts the tail back behind them; a mixed slot keeps its volume and nozzle
   maps and its mix settings. The sync records each mixed slot's move as a slot
-  relocation, so objects painted with a mix follow it to its new slot.
+  relocation, and each physical slot it removed as -1, so objects painted with a mix
+  follow it to its new slot and nothing that named a removed slot lands on the mix.
 
 A writer that sets one slot's value (the sidebar's colour picker, a combo's AMS colour,
 the global nozzle maps) writes into the slots the arrays hold and never resizes them.
@@ -172,27 +173,29 @@ must remain aligned as slots are added or removed. Purge volumes have a
 filament-by-filament matrix for each nozzle, so their layout depends on both
 the slot count and the nozzle count.
 
-`set_num_physical_filaments(n)` brings the physical filaments to n and keeps the mixed
-tail last, so the mixed slots move with the count, and the model's references must
-follow. The bundle has no model, so it records the moves
+`set_num_physical_filaments(n)` and an AMS sync that changes the physical count keep
+the mixed tail last, so the mixed slots move with the count, and the model's
+references must follow. The bundle has no model, so it records the moves
 (`take_pending_slot_relocations()`, old to new index, -1 for a slot it removed), and
-the owner of the model applies them with `Plater::sync_filament_slots_from_bundle`,
-which also moves the plates' filament maps. `remap_model_filament_slots` follows every
-reference a model makes to a slot: the `extruder` and the feature and support filament
-options of materials, objects, parts and height ranges, the painted facets and the
-plates' tool changes. For a removed slot, objects and parts on it go to the first
-filament, its paint is cleared, the feature and support filament options and a height
-range's `extruder` naming it are erased, so they fall back to the default, and its tool
-changes are dropped, as a delete without a replacement does. `Plater::load_files` hands
-a parsed project's plate tool changes to the plater only after the published-3MF
-relocations have re-pointed them.
+the owner of the model applies them with `Plater::apply_filament_slot_moves`, which
+also moves the plates' filament maps and the process preset's feature filaments.
+`remap_model_filament_slots` follows every reference a model makes to a slot: the
+`extruder` and the feature and support filament options of materials, objects, parts
+and height ranges, the painted facets and the plates' tool changes. For a removed
+slot, objects and parts on it go to the first filament, its paint is cleared, the
+feature and support filament options and a height range's `extruder` naming it are
+erased, so they fall back to the default, and its tool changes are dropped, as a
+delete without a replacement does. `Plater::load_files` hands a parsed project's plate
+tool changes to the plater only after the published-3MF relocations have re-pointed
+them.
 
-`Plater::sync_filament_slots_from_bundle` is the GUI's side of a change the bundle made
-on its own: it takes the recorded moves, removes the plates' map entries of the removed
-slots, re-points the model, and gives each slot the bundle added a plate map entry at
-its own position (`PartPlate::on_filament_added(slot)`, through
-`insert_plate_filament_slot`), so a mixed slot keeps the per-plate filament, nozzle and
-volume map it had.
+`Plater::apply_filament_slot_moves` is the GUI's side of a change the bundle made on its
+own, for both callers: it takes the recorded moves, removes the plates' map entries of
+the physical slots that went, gives each new physical slot a plate map entry at its own
+position (`PartPlate::on_filament_added(slot)`, through `insert_plate_filament_slot`), so
+a mixed slot keeps the per-plate filament, nozzle and volume map it had, and re-points
+the model and the process preset's feature filaments. The geometry import then sizes the
+sidebar through `Plater::sync_filament_slots_from_bundle`; the AMS sync does its own.
 
 A geometry-only import (a 3MF without settings, or one whose settings are skipped, and a
 Prusa project) names the filaments of its source by extruder id, and those are physical:

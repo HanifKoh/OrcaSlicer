@@ -6497,10 +6497,11 @@ Sidebar::AmsSyncApplied Sidebar::apply_ams_sync(bool direct_sync, std::map<int, 
     std::vector<std::pair<DynamicPrintConfig *,std::string>> unknowns;
     auto enable_append  = wxGetApp().app_config->get_bool("enable_append_color_by_sync_ams");
     auto sync_color_only = wxGetApp().app_config->get("sync_ams_filament_mode") == "1";
+    const size_t physical_before = wxGetApp().preset_bundle->num_physical_filaments();
     auto n              = wxGetApp().preset_bundle->sync_ams_list(unknowns, !direct_sync, sync_maps, enable_append, merge_info,
                                                                       sync_color_only);
-    // A sync that changes the physical count moves the mixed slots up or down; the model follows them.
-    wxGetApp().plater()->apply_pending_filament_slot_relocations();
+    // A sync that changes the physical count moves the mixed slots up or down; what names them follows.
+    const bool process_changed = wxGetApp().plater()->apply_filament_slot_moves(physical_before);
     for (auto & uk : unknowns) {
         auto tray_name     = uk.first->opt_string("tray_name", 0u);
         auto filament_type = uk.first->opt_string("filament_type", 0u);
@@ -6529,6 +6530,8 @@ Sidebar::AmsSyncApplied Sidebar::apply_ams_sync(bool direct_sync, std::map<int, 
         wxGetApp().plater()->on_filament_count_change(n);
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "finish on_filament_count_change";
     }
+    if (process_changed)
+        update_print_tab_after_filament_change(true);
     for (auto& c : p->combos_filament)
         c->update();
     // Expand filament list
@@ -8677,37 +8680,36 @@ wxColour Plater::get_next_color_for_filament()
     return wxColour(wxGetApp().preset_bundle->next_filament_colour());
 }
 
-void Plater::apply_pending_filament_slot_relocations()
+bool Plater::apply_filament_slot_moves(size_t physical_before)
 {
-    const std::map<int, int> moved = wxGetApp().preset_bundle->take_pending_slot_relocations();
-    if (!moved.empty())
-        Slic3r::remap_model_filament_slots(model(), moved);
+    auto                    *bundle   = wxGetApp().preset_bundle;
+    const std::map<int, int> moved    = bundle->take_pending_slot_relocations();
+    const size_t             physical = bundle->num_physical_filaments();
+    // The plates' maps move with the slots: the physical slots the bundle removed leave them from the
+    // back, and the new ones go in just ahead of the mixed tail, as in Sidebar::add_custom_filament.
+    size_t plate_slots = physical_before + bundle->num_mixed_filaments();
+    for (size_t slot = physical_before; slot-- > physical;)
+        get_partplate_list().on_filament_deleted(static_cast<int>(--plate_slots), static_cast<int>(slot));
+    for (size_t slot = physical_before; slot < physical; ++slot)
+        get_partplate_list().on_filament_added(static_cast<int>(++plate_slots), slot);
+    if (moved.empty())
+        return false;
+    Slic3r::remap_model_filament_slots(model(), moved);
+    return remap_feature_filaments(bundle->prints.get_edited_preset().config, moved);
 }
 
-void Plater::sync_filament_slots_from_bundle(size_t slots_before)
+void Plater::sync_filament_slots_from_bundle(size_t physical_before)
 {
-    auto *bundle = wxGetApp().preset_bundle;
-    const std::map<int, int> moved = bundle->take_pending_slot_relocations();
-    // Slots the bundle removed leave the plates' maps first, from the back, in the old numbering.
-    size_t slots_left = slots_before;
-    for (auto it = moved.rbegin(); it != moved.rend(); ++it)
-        if (it->second < 0)
-            get_partplate_list().on_filament_deleted(static_cast<int>(--slots_left), it->first);
-    Slic3r::remap_model_filament_slots(model(), moved);
-    const size_t slots = bundle->num_filament_slots();
-    const size_t added = slots > slots_left ? slots - slots_left : 0;
-    if (added == 0 && slots_left == slots_before)
+    auto        *bundle          = wxGetApp().preset_bundle;
+    const size_t physical        = bundle->num_physical_filaments();
+    const bool   process_changed = apply_filament_slot_moves(physical_before);
+    if (physical == physical_before)
         return;
-    // The same steps Sidebar::add_custom_filament takes for one slot, for each slot the bundle
-    // added: the new physical slots sit just ahead of the mixed tail.
-    const size_t first_new = bundle->num_physical_filaments() - added;
-    for (size_t i = 0; i < added; ++i)
-        get_partplate_list().on_filament_added(static_cast<int>(slots_left + i + 1), first_new + i);
-    on_filament_count_change(slots);
-    wxGetApp().get_tab(Preset::TYPE_PRINT)->update();
+    on_filament_count_change(bundle->num_filament_slots());
+    update_print_tab_after_filament_change(process_changed);
     bundle->export_selections(*wxGetApp().app_config);
-    for (size_t i = 0; i < added; ++i)
-        sidebar().auto_calc_flushing_volumes(static_cast<int>(first_new + i));
+    for (size_t slot = physical_before; slot < physical; ++slot)
+        sidebar().auto_calc_flushing_volumes(static_cast<int>(slot));
 }
 
 wxString Plater::get_slice_warning_string(GCodeProcessorResult::SliceWarning& warning)
@@ -9723,9 +9725,9 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
                         // and the objects already on the plate follow the mixes they use.
                         auto *bundle = wxGetApp().preset_bundle;
                         if (size > 0 && static_cast<size_t>(size) > bundle->num_physical_filaments()) {
-                            const size_t slots_before = bundle->num_filament_slots();
+                            const size_t physical_before = bundle->num_physical_filaments();
                             bundle->set_num_physical_filaments(static_cast<size_t>(size));
-                            q->sync_filament_slots_from_bundle(slots_before);
+                            q->sync_filament_slots_from_bundle(physical_before);
                         }
                         wxGetApp().get_tab(Preset::TYPE_PRINT)->update();
                     }

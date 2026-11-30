@@ -530,12 +530,13 @@ public:
     bool                               get_enable_wrapping_detection();
 
     static wxColour get_next_color_for_filament();
-    // Re-point the model at slots the preset bundle moved on its own (see
-    // PresetBundle::take_pending_slot_relocations).
-    void apply_pending_filament_slot_relocations();
-    // After the bundle changed the slot list by itself (set_num_physical_filaments): re-point the model to the slot moves it recorded, then move the
-    // plates' filament maps with the slots and size the sidebar to them.
-    void sync_filament_slots_from_bundle(size_t slots_before);
+    // After the preset bundle moved slots on its own (set_num_physical_filaments, sync_ams_list), with the
+    // physical count going from physical_before to its own: move the plates' filament maps with the slots and
+    // re-point the model and the process preset at the moves it recorded (see
+    // PresetBundle::take_pending_slot_relocations). True when the process preset changed.
+    bool apply_filament_slot_moves(size_t physical_before);
+    // apply_filament_slot_moves, then size the sidebar and the print tab to the new slot count.
+    void sync_filament_slots_from_bundle(size_t physical_before);
     static wxString get_slice_warning_string(GCodeProcessorResult::SliceWarning& warning);
 
     // Loads files of the archive: those its file list picks, or those `entries` names (as the archive's own paths give

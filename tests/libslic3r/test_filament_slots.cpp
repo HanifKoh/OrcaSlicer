@@ -612,7 +612,8 @@ TEST_CASE("Syncing the AMS keeps each slot's values with a mix behind a High Flo
     CHECK(bundle.ams_multi_color_filment.size() == 5);
 }
 
-// The mix moves down with the physical count, and the sync records the move for the owner of the model.
+// The mix moves with the physical count, and the sync records the move, and the physical slots it removed,
+// for the owner of the model.
 TEST_CASE("Syncing the AMS records where the mixed tail moves", "[Preset][Bundle][FilamentSlots][AMS]")
 {
     PresetBundle bundle;
@@ -622,7 +623,10 @@ TEST_CASE("Syncing the AMS records where the mixed tail moves", "[Preset][Bundle
     // More, fewer and as many trays as the four physical slots; the mix moves behind them.
     const size_t trays = GENERATE(size_t(6), size_t(2), size_t(4));
     CAPTURE(trays);
-    const std::map<int, int> expected = trays == 4 ? std::map<int, int>{} : std::map<int, int>{ { 4, static_cast<int>(trays) } };
+    // Fewer trays remove the physical slots past them, which the record marks -1.
+    const std::map<int, int> expected = trays == 4 ? std::map<int, int>{}
+                                        : trays == 2 ? std::map<int, int>{ { 2, -1 }, { 3, -1 }, { 4, 2 } }
+                                                     : std::map<int, int>{ { 4, 6 } };
     for (size_t i = 0; i < trays; ++i)
         add_tray(bundle, filament_id, "#A0000" + std::to_string(i));
     std::vector<std::pair<DynamicPrintConfig *, std::string>> unknowns;
