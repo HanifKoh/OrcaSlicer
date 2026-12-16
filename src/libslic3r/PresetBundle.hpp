@@ -469,9 +469,10 @@ public:
     // caller to apply to its model with remap_model_filament_slots.
     std::map<int, int> insert_filament_slot(size_t pos, const std::string &colour = std::string());
     // Bring the physical filaments to n (at least one), keeping the mixed tail last. Growth inserts
-    // each slot ahead of the mixed tail with a copy of the last physical preset and a palette colour;
-    // a shrink removes the last physical slots, as update_num_filaments removes one. The mixed slots
-    // move with the physical count, and every move is recorded for take_pending_slot_relocations().
+    // each slot ahead of the mixed tail with a copy of the last physical preset and a palette colour,
+    // and stops at MAXIMUM_EXTRUDER_NUMBER slots; a shrink removes the last physical slots, as
+    // update_num_filaments removes one. The mixed slots move with the physical count, and every move
+    // is recorded for take_pending_slot_relocations().
     // Normalises the slot arrays first.
     void            set_num_physical_filaments(size_t n);
     // Slots the bundle moved on its own (physical slots inserted ahead of the mixed tail or removed

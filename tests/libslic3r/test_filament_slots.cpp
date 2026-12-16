@@ -20,6 +20,7 @@
 #include "libslic3r/Slicing.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/TriangleSelector.hpp"
+#include "libslic3r/libslic3r.h"
 
 using namespace Slic3r;
 
@@ -828,6 +829,29 @@ TEST_CASE("An imported object naming a mixed slot gets a physical filament of it
         import_up_to(2);
         CHECK(bundle.num_filament_slots() == 3);
         CHECK(on_mix->volumes.front()->config.extruder() == 3);
+    }
+    SECTION("an import past the paint states still gets its filaments") {
+        // Paint holds slots 1 to 32 only, so the mix's paint cannot follow it to slot 41.
+        set_slots(bundle, 2, { "1,2" });
+        const ModelObject *on_mix = add_object_on(project, 3, 3);
+        import_up_to(40);
+        REQUIRE(bundle.num_filament_slots() == 41);
+        CHECK(bundle.num_physical_filaments() == 40);
+        CHECK(on_mix->volumes.front()->config.extruder() == 41);
+        for (int state = 1; state <= static_cast<int>(EnforcerBlockerType::ExtruderMax); ++state)
+            CHECK_FALSE(painted_with(on_mix, state));
+        CHECK(bundle.filament_slots_consistent());
+        CHECK(mixed_tail_last(bundle));
+    }
+    SECTION("the slots stop at the most a project holds") {
+        set_slots(bundle, 2, { "1,2" });
+        const ModelObject *on_mix = add_object_on(project, 3, 3);
+        import_up_to(MAXIMUM_EXTRUDER_NUMBER + 10);
+        CHECK(bundle.num_filament_slots() == MAXIMUM_EXTRUDER_NUMBER);
+        CHECK(bundle.num_physical_filaments() == MAXIMUM_EXTRUDER_NUMBER - 1);
+        CHECK(bundle.is_mixed_filament(MAXIMUM_EXTRUDER_NUMBER - 1));
+        CHECK(on_mix->volumes.front()->config.extruder() == static_cast<int>(MAXIMUM_EXTRUDER_NUMBER));
+        CHECK(bundle.filament_slots_consistent());
     }
     INFO(describe(bundle.last_filament_slot_repair()));
     CHECK(bundle.filament_slot_repairs() == 0);

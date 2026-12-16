@@ -4884,8 +4884,8 @@ void PresetBundle::set_num_physical_filaments(size_t n)
     n                     = std::max<size_t>(n, 1);
     const size_t physical = num_physical_filaments();
     if (n > physical) {
-        // Each new slot goes just ahead of the mixed tail.
-        while (num_physical_filaments() < n && num_filament_slots() < size_t(EnforcerBlockerType::ExtruderMax))
+        // Each new slot goes just ahead of the mixed tail, up to the most slots a project holds.
+        while (num_physical_filaments() < n && num_filament_slots() < MAXIMUM_EXTRUDER_NUMBER)
             compose_slot_relocations(m_pending_slot_relocations, insert_filament_slot(num_physical_filaments()));
     } else if (n < physical) {
         // A recorded move is in the current numbering; the owner applies it before the slots change again.

@@ -109,9 +109,10 @@ the global nozzle maps) writes into the slots the arrays hold and never resizes 
   pushed up. The sidebar inserts ahead of the mixed tail with it and re-points the
   model from the answer with `remap_model_filament_slots`.
 - `set_num_physical_filaments(n)` brings the physical filaments to `n` and keeps the
-  mixed tail last: growth inserts each slot ahead of the tail, a shrink removes the last
-  physical slots the way a delete removes one. The mixed slots move with the count, and
-  the moves are recorded for the owner of the model.
+  mixed tail last: growth inserts each slot ahead of the tail, up to the 64 slots a
+  project holds (`MAXIMUM_EXTRUDER_NUMBER`), and a shrink removes the last physical slots
+  the way a delete removes one. The mixed slots move with the count, and the moves are
+  recorded for the owner of the model.
 - `update_num_filaments(idx)` removes one slot and remaps the mixed components that
   referenced the slots behind it.
 
@@ -185,9 +186,10 @@ and height ranges, the painted facets and the plates' tool changes. For a remove
 slot, objects and parts on it go to the first filament, its paint is cleared, the
 feature and support filament options and a height range's `extruder` naming it are
 erased, so they fall back to the default, and its tool changes are dropped, as a
-delete without a replacement does. `Plater::load_files` hands a parsed project's plate
-tool changes to the plater only after the published-3MF relocations have re-pointed
-them.
+delete without a replacement does. Paint holds slots 1 to 32 only, so the paint of a
+slot moved past 32 is cleared, whichever writer moved it. `Plater::load_files` hands a
+parsed project's plate tool changes to the plater only after the published-3MF
+relocations have re-pointed them.
 
 `Plater::apply_filament_slot_moves` is the GUI's side of a change the bundle made on its
 own, for both callers: it takes the recorded moves, removes the plates' map entries of
