@@ -155,6 +155,23 @@ def statement_at(lines, i, limit=6):
     return " ".join(parts)
 
 
+RANGE_FOR = re.compile(r'\bfor\s*\(((?:[^:;()]|::)*?)(\w+)\s*:\s*\{([^{}]*)\}')
+
+
+def range_for_binding(code, lines, lineno, name, own=None):
+    """(True, kind) when code loops name over a braced list, else (False, None). A loop variable declared
+    with `*`, `&` or `auto` takes the strongest kind (base, then opt, then ref) among the names in the list,
+    bound in own or above 1-based lineno; a copy into a named type and a list of literals bind nothing."""
+    for m in RANGE_FOR.finditer(code):
+        if m.group(2) == name:
+            if not re.search(r'[*&]|\bauto\b', m.group(1)):
+                return True, None
+            names = re.findall(r'\b[A-Za-z_]\w*', re.sub(r'"(?:[^"\\]|\\.)*"', '""', m.group(3)))
+            kinds = [(own or {}).get(n) or lookup_binding(lines, lineno, n) for n in names]
+            return True, next((k for k in ("base", "opt", "ref") if k in kinds), None)
+    return False, None
+
+
 def lookup_binding(lines, lineno, name):
     """Kind of the per-N binding of name in the LOOKBACK lines above 1-based lineno, or None."""
     for i in range(min(lineno - 2, len(lines) - 1), max(lineno - 2 - LOOKBACK, -1), -1):
@@ -162,7 +179,11 @@ def lookup_binding(lines, lineno, name):
             return None
         if name not in lines[i]:
             continue
-        info = bind_info(statement_at(lines, i))
+        stmt = statement_at(lines, i)
+        looped, kind = range_for_binding(mask_strings(stmt), lines, i + 1, name)
+        if looped:
+            return kind
+        info = bind_info(stmt)
         if info and info[0] == name:
             return info[1]
     return None
@@ -228,7 +249,8 @@ def classify(stmt, lines, lineno, path=""):
         if info:
             own[info[0]] = info[1]
     for name in sorted(names - {"this"}):
-        kind = own.get(name) or lookup_binding(lines, lineno, name)
+        looped, kind = range_for_binding(code, lines, lineno, name, own)
+        kind = kind or own.get(name) or (None if looped else lookup_binding(lines, lineno, name))
         if kind == "base":
             return "resizes a ConfigOptionVectorBase pointer; enforce_cardinality sizes per-N options"
         if kind in ("opt", "ref"):

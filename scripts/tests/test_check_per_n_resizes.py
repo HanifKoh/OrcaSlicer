@@ -94,6 +94,17 @@ class FlaggedLines(unittest.TestCase):
         found = run(CPP, '    if (auto *o = dynamic_cast<ConfigOptionStrings *>(cfg.option("filament_settings_id"))) o->values.resize(n);')
         self.assertEqual(len(found), 1)
 
+    def test_loop_over_bound_options(self):
+        loop = "    for (ConfigOptionStrings *values : { other, opt })"
+        found = run(CPP, "        values->values.resize(slot + 1);", context=[BIND, loop])
+        self.assertEqual(len(found), 1)
+        found = run(CPP, loop, "        if (values->values.size() <= slot)", "            values->values.resize(slot + 1);",
+                    context=[BIND])
+        self.assertEqual(len(found), 1)
+        for decl in ("auto values", "auto *const values", "const auto values"):
+            found = run(CPP, f"        values->values.resize(slot + 1);", context=[BIND, f"    for ({decl} : {{ opt }})"])
+            self.assertEqual(len(found), 1, decl)
+
     def test_swap_deserialize_and_vector_replacement(self):
         self.assertEqual(len(run(CPP, '    std::swap(cfg.option<ConfigOptionInts>("filament_map")->values, other);')), 1)
         self.assertEqual(len(run(CPP, '    cfg.set_deserialize("filament_colour", text);')), 1)
@@ -150,6 +161,15 @@ class IgnoredLines(unittest.TestCase):
         self.assertEqual(run(CPP, "    opt->values.resize(n);",
                              context=['    std::vector<std::string> opt = cfg.option<ConfigOptionStrings>("filament_colour")->values;']), [])
         self.assertEqual(run(CPP, "    if (filament_colour_option->values.size() < n) BOOST_LOG_TRIVIAL(warning) << 1;"), [])
+
+    def test_loop_over_unbound_names(self):
+        self.assertEqual(run(CPP, "        names->push_back(x);", context=["    for (auto *names : { first, second })"]), [])
+
+    def test_loop_by_value_or_over_literals(self):
+        self.assertEqual(run(CPP, "        copy.values.clear();", context=[BIND, "    for (ConfigOptionStrings copy : { *opt })"]), [])
+        same_name = '    auto *filament_colour = cfg.option<ConfigOptionStrings>("filament_colour");'
+        self.assertEqual(run(CPP, "        key.append(x);",
+                             context=[same_name, '    for (std::string &key : { "filament_colour", "filament_map" })']), [])
 
     def test_binding_lookup_stops_at_the_enclosing_function(self):
         self.assertEqual(run(CPP, "    opt->values.resize(n);", context=[BIND, "}", "void other()", "{"]), [])
