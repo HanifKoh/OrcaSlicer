@@ -2023,12 +2023,16 @@ bool model_has_advanced_features(const Model &model);
 // Deletion handles the base extruder separately because objects and modifiers use different fallbacks.
 void remap_model_filament_configs(Model &model, const std::map<int, int> &slots, bool include_extruder);
 
-// Remap the model's filament-slot references after slots moved, such as a published-3MF import
-// relocating mixed-filament definitions or a filament added ahead of the mixed slots: base and
-// per-feature filament assignments and multi-material color-painting states (paint state stores the
-// one-based slot number, up to ExtruderMax; paint moved past it is cleared).
-// slot_relocations maps the zero-based slot number to its final zero-based slot;
-// entries are applied simultaneously (no chained lookups), untouched slots keep everything.
+// Remap the model's filament-slot references after slots moved (a published-3MF import relocating
+// mixed-filament definitions, a filament inserted ahead of the mixed tail): the "extruder" and the
+// feature and support filament options of materials, objects, volumes and height ranges, multi-material
+// color-painting states (paint state stores the one-based slot number, up to ExtruderMax; paint moved
+// past it is cleared) and the plates' tool changes.
+// slot_relocations maps the old zero-based slot number to its final zero-based slot; entries are
+// applied simultaneously (no chained lookups), untouched slots keep everything. A negative final
+// slot marks a removed slot: objects and volumes on it go to the first filament, its paint is cleared
+// and its tool changes are dropped, as a delete without a replacement does; its other options are
+// dropped too, so the object falls back to its default filament.
 void remap_model_filament_slots(Model &model, const std::map<int, int> &slot_relocations);
 
 #ifndef NDEBUG

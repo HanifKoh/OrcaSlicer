@@ -1006,6 +1006,7 @@ PresetBundle& PresetBundle::operator=(const PresetBundle &rhs)
 
     filament_presets    = rhs.filament_presets;
     ams_multi_color_filment     = rhs.ams_multi_color_filment;
+    m_pending_slot_relocations  = rhs.m_pending_slot_relocations;
     m_next_palette_colour       = rhs.m_next_palette_colour;
     project_config      = rhs.project_config;
     vendors             = rhs.vendors;
@@ -4748,7 +4749,15 @@ void PresetBundle::normalize_filament_slots()
 
 void PresetBundle::set_num_filaments(unsigned int n, std::string new_color)
 {
+    assert(m_pending_slot_relocations.empty());
+    // The resize counts the old slots from the colours and works on each array by position.
+    normalize_filament_slots();
     const size_t old_filament_count = this->filament_presets.size();
+    if (n < old_filament_count && num_mixed_filaments() > 0) {
+        BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << ": refused to cut " << old_filament_count << " slots to " << n
+                                   << " across the mixed tail";
+        return;
+    }
     if (n > old_filament_count && old_filament_count != 0) {
         // Copy the last physical filament: mixed slots sit after the physical ones.
         size_t source_slot = old_filament_count - 1;
@@ -4764,6 +4773,7 @@ void PresetBundle::set_num_filaments(unsigned int n, std::string new_color)
 
 std::map<int, int> PresetBundle::insert_filament_slot(size_t pos, const std::string &colour)
 {
+    normalize_filament_slots();
     const size_t n = num_filament_slots();
     pos            = std::min(pos, n);
     filament_presets.insert(filament_presets.begin() + pos,
@@ -4782,10 +4792,45 @@ std::map<int, int> PresetBundle::insert_filament_slot(size_t pos, const std::str
     return moved;
 }
 
+std::map<int, int> PresetBundle::take_pending_slot_relocations()
+{
+    std::map<int, int> moved;
+    for (const auto &[from, to] : m_pending_slot_relocations)
+        if (from != to)
+            moved.emplace(from, to);
+    m_pending_slot_relocations.clear();
+    return moved;
+}
+
+// Record `moved` (current -> new index) on top of the moves already pending, so the record keeps
+// mapping each slot's original index to where it is now. A removed slot (-1) is never current.
+static void compose_slot_relocations(std::map<int, int> &pending, const std::map<int, int> &moved)
+{
+    std::map<int, int> composed = pending;
+    for (const auto &[current, next] : moved) {
+        int original = current;
+        for (const auto &[from, to] : pending)
+            if (to == current) {
+                original = from;
+                break;
+            }
+        composed[original] = next;
+    }
+    pending = std::move(composed);
+}
+
 void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
 {
-    unsigned old_filament_count = this->filament_presets.size();
-    assert(to_del_flament_id < old_filament_count);
+    assert(to_del_flament_id < this->filament_presets.size());
+    // A recorded move is in the current numbering; the owner applies it before the slots change again.
+    assert(m_pending_slot_relocations.empty());
+    normalize_filament_slots();
+    erase_filament_slot(to_del_flament_id);
+    update_multi_material_filament_presets();
+}
+
+void PresetBundle::erase_filament_slot(size_t to_del_flament_id)
+{
     filament_presets.erase(filament_presets.begin() + to_del_flament_id);
 
     // update edited_preset
@@ -4813,7 +4858,7 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
                                     || !is_mixed_opt->values[to_del_flament_id]);
             if (del_is_physical)
                 remap_mixed_components_on_delete(is_mixed_opt->values, comp_opt->values,
-                                                 to_del_flament_id + 1);
+                                                 static_cast<unsigned int>(to_del_flament_id + 1));
         }
     }
 
@@ -4827,8 +4872,33 @@ void PresetBundle::update_num_filaments(unsigned int to_del_flament_id)
         with_slot_values(project_config.option(key, true), erase_or_resize);
     erase_or_resize(ams_multi_color_filment);
 
-    // Drop the deleted filament's rows and columns; the update below only resizes the matrix.
+    // Drop the deleted filament's rows and columns.
     resize_flush_volumes_matrix(project_config, filament_presets.size(), get_printer_extruder_count(), to_del_flament_id);
+}
+
+void PresetBundle::set_num_physical_filaments(size_t n)
+{
+    // The insertion and the removal below count the mixed flags and work on each array by position, so
+    // they need the arrays in step.
+    normalize_filament_slots();
+    n                     = std::max<size_t>(n, 1);
+    const size_t physical = num_physical_filaments();
+    if (n > physical) {
+        // Each new slot goes just ahead of the mixed tail, up to the most slots a project holds.
+        while (num_physical_filaments() < n && num_filament_slots() < MAXIMUM_EXTRUDER_NUMBER)
+            compose_slot_relocations(m_pending_slot_relocations, insert_filament_slot(num_physical_filaments()));
+    } else if (n < physical) {
+        // A recorded move is in the current numbering; the owner applies it before the slots change again.
+        assert(m_pending_slot_relocations.empty());
+        // The last physical slots go, and the mixed tail moves down behind the ones that stay.
+        const size_t       removed = physical - n;
+        std::map<int, int> moved;
+        for (size_t slot = n; slot < num_filament_slots(); ++slot)
+            moved.emplace(static_cast<int>(slot), slot < physical ? -1 : static_cast<int>(slot - removed));
+        compose_slot_relocations(m_pending_slot_relocations, moved);
+        for (size_t slot = physical; slot-- > n;)
+            erase_filament_slot(slot);
+    }
     update_multi_material_filament_presets();
 }
 
@@ -5104,6 +5174,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         std::string color_type;
         int         volume_map = static_cast<int>(NozzleVolumeType::nvtStandard);
         int         nozzle_map = 0;
+        size_t      slot = 0;
         std::string mixed_components;
         std::string mixed_sublayer_ratios;
         bool        mixed_gradient = false;
@@ -5112,6 +5183,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         bool        mixed_gradient_per_part = false;
     };
     std::vector<MixedSlotSnapshot> mixed_snapshots;
+    size_t                         physical_before_sync = 0;
     auto* is_mixed_opt         = project_config.option<ConfigOptionBools>("filament_is_mixed");
     auto* mixed_comp_opt       = project_config.option<ConfigOptionStrings>("filament_mixed_components");
     auto* mixed_ratios_opt     = project_config.option<ConfigOptionStrings>("filament_mixed_sublayer_ratios");
@@ -5124,6 +5196,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             if (!is_mixed_opt->values[i])
                 continue;
             MixedSlotSnapshot snap;
+            snap.slot       = i;
             snap.preset     = this->filament_presets[i];
             snap.color      = (i < filament_color->values.size())      ? filament_color->values[i]      : "";
             snap.color_type = (i < filament_color_type->values.size()) ? filament_color_type->values[i] : "";
@@ -5140,6 +5213,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         if (!mixed_snapshots.empty()) {
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": stripping " << mixed_snapshots.size() << " mixed filament slot(s) before AMS sync";
             size_t phys_count = this->filament_presets.size() - mixed_snapshots.size();
+            physical_before_sync = phys_count;
             this->filament_presets.resize(phys_count);
             filament_color->values.resize(phys_count);
             filament_color_type->values.resize(phys_count);
@@ -5440,7 +5514,13 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.resize(new_phys_count);
         if (mixed_per_part_opt)   mixed_per_part_opt->values.resize(new_phys_count, (unsigned char)false);
 
+        // The physical slots past the synced ones are gone: what named them must not land on a mix that
+        // moves into their index.
+        std::map<int, int> moved;
+        for (size_t slot = new_phys_count; slot < physical_before_sync; ++slot)
+            moved.emplace(static_cast<int>(slot), -1);
         for (auto& snap : mixed_snapshots) {
+            moved.emplace(static_cast<int>(snap.slot), static_cast<int>(this->filament_presets.size()));
             this->filament_presets.push_back(snap.preset);
             filament_color->values.push_back(snap.color);
             filament_color_type->values.push_back(snap.color_type);
@@ -5456,6 +5536,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             if (mixed_grad_curve_opt) mixed_grad_curve_opt->values.push_back(snap.mixed_gradient_curve);
             if (mixed_per_part_opt)   mixed_per_part_opt->values.push_back((unsigned char)snap.mixed_gradient_per_part);
         }
+        compose_slot_relocations(m_pending_slot_relocations, moved);
     }
 
     // Update ams_multi_color_filment
