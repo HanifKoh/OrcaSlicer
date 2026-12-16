@@ -32,4 +32,7 @@ src/libslic3r/Config.cpp :: function read_cli :: clears a vector option before f
 # The CLI has no bundle: it sizes its own project tables from the loaded filaments.
 src/OrcaSlicer.cpp :: line resize_flush_volumes_matrix(m_print_config, :: the CLI uses the shared flush-matrix helper
 src/OrcaSlicer.cpp :: line diameters->resize(filament_count) :: sets the filament axis before the first enforce; a missing diameter follows the first filament
-src/OrcaSlicer.cpp :: line colours->values.resize(filament_count, "#FFFFFF") :: pads a short palette with white before the first enforce, as the CLI's later padding does
+src/OrcaSlicer.cpp :: line colours->values.size() < filaments); :: records a short palette before the padding, so the flush matrix is rebuilt from the colours
+src/OrcaSlicer.cpp :: line colours->values.resize(filaments, "#FFFFFF") :: pads a short palette with white before the first enforce, as the CLI's later padding does
+src/OrcaSlicer.cpp :: line types->values.resize(filaments, "1") :: pads a short colour type list with a single colour before the first enforce, as the bundle seeds a new slot
+src/OrcaSlicer.cpp :: line packs->values.push_back(colours != nullptr :: pads a short colour pack from the slot's own colour before the first enforce, as the bundle seeds a new slot
