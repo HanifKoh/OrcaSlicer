@@ -221,9 +221,11 @@ bool write_project_slot_colour(DynamicPrintConfig& project, size_t slot, const s
     auto* type    = project.opt<ConfigOptionStrings>("filament_colour_type");
     if (primary == nullptr || multi == nullptr || type == nullptr)
         return false;
-    for (ConfigOptionStrings* values : { primary, multi, type })
+    // The bundle keeps every slot array one entry per filament, so a slot past these is not one of the
+    // project's filaments; growing only these three would leave the other slot arrays short.
+    for (const ConfigOptionStrings* values : { primary, multi, type })
         if (values->values.size() <= slot)
-            values->values.resize(slot + 1);
+            return false;
     std::string joined;
     for (const std::string& hex : colours)
         joined += hex + " ";
